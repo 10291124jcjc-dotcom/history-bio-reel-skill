@@ -35,8 +35,13 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from history_audio import generate_tts_tracks, mix_narration_and_bgm
+from history_audio import build_silent_bgm_timeline, generate_tts_tracks, mix_narration_and_bgm, mix_silent_bgm
 from history_scenes import H, W, render_video_frame
+from render_pixel_canvas import render_pixel_canvas_video
+
+
+def _render_dispatch(story: Dict[str, Any], timeline: List[Dict[str, Any]], fi: int, fps: int, amp: float) -> np.ndarray:
+    return render_video_frame(story, timeline, fi, fps, amp)
 
 
 _W_STORY: Dict[str, Any] | None = None
@@ -59,7 +64,7 @@ def _render_chunk(args: Tuple[int, int, str]) -> Tuple[int, str]:
     with open(chunk_path, "wb") as f:
         for fi in range(start_f, end_f):
             amp = float(_W_ENV[fi]) if fi < _W_ENV.size else 0.0
-            rgb = render_video_frame(_W_STORY, _W_TIMELINE, fi, _W_FPS, amp)
+            rgb = _render_dispatch(_W_STORY, _W_TIMELINE, fi, _W_FPS, amp)
             f.write(rgb.tobytes())
     return start_f, chunk_path
 
@@ -70,7 +75,7 @@ def save_contact_sheet(story: Dict[str, Any], timeline: List[Dict[str, Any]], fp
     for tm in timeline:
         mid_t = float(tm["start_s"]) + float(tm["duration_s"]) * 0.58
         fi = int(round(mid_t * fps))
-        rgb = render_video_frame(story, timeline, fi, fps, 0.35)
+        rgb = _render_dispatch(story, timeline, fi, fps, 0.35)
         picks.append(Image.fromarray(rgb).resize((480, 270), Image.LANCZOS))
 
     cols = 4
@@ -101,16 +106,24 @@ def main() -> None:
     parser.add_argument("--contact-sheet", default="", help="Optional scene contact sheet JPG path")
     parser.add_argument("--gif", default="", help="Optional README preview GIF path")
     parser.add_argument("--audio-preview", default="", help="Optional MP3 copy of mixed audio for QA")
+    parser.add_argument("--bgm", default="", help="Optional custom BGM MP3/WAV path (for silent_bgm / pixel_epic mode)")
     parser.add_argument("--fps", type=int, default=30)
     parser.add_argument("--workers", type=int, default=max(1, min(8, (os.cpu_count() or 4) // 2)))
     args = parser.parse_args()
 
     t0 = time.time()
     story = json.loads(Path(args.story).read_text(encoding="utf-8"))
+    story["_story_dir"] = str(Path(args.story).resolve().parent)
+    audio_mode = story.get("audio_mode", "narrated")
     tts_dir = args.tts_dir or str(Path(args.story).resolve().parent / "build" / "tts")
     timeline_path = Path(tts_dir) / "timeline.json"
 
-    if args.tts_only or not timeline_path.exists():
+    if audio_mode == "silent_bgm":
+        meta = build_silent_bgm_timeline(story, tts_dir)
+        print(f"[history-bio] Silent-BGM mode ({story.get('style','vector_chronicle')}): {len(meta['scenes'])} scenes | {meta['total_duration_s']:.2f}s", flush=True)
+        if args.tts_only:
+            return
+    elif args.tts_only or not timeline_path.exists():
         print(f"[history-bio] Synthesizing Chinese narration via Edge-TTS ({story.get('tts_voice','zh-CN-YunjianNeural')})...", flush=True)
         meta = generate_tts_tracks(story, tts_dir)
         print(f"  TTS done: {len(meta['scenes'])} scenes | Total duration = {meta['total_duration_s']:.2f}s", flush=True)
@@ -133,13 +146,34 @@ def main() -> None:
         env_path = str(Path(tmpdir) / "speech_env.npy")
         ffmpeg_log = str(Path(tmpdir) / "ffmpeg.log")
 
-        speech_env, a_stats = mix_narration_and_bgm(meta, wav_path, fps=args.fps)
+        if audio_mode == "silent_bgm":
+            speech_env, a_stats = mix_silent_bgm(meta, wav_path, fps=args.fps, custom_bgm_path=args.bgm)
+        else:
+            speech_env, a_stats = mix_narration_and_bgm(meta, wav_path, fps=args.fps)
         np.save(env_path, speech_env)
         print(f"  Audio mixed: RMS={a_stats['rms_db']} dBFS | Peak={a_stats['peak_db']} dBFS", flush=True)
 
         if args.audio_preview:
             Path(args.audio_preview).parent.mkdir(parents=True, exist_ok=True)
             subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", wav_path, "-c:a", "libmp3lame", "-b:a", "192k", args.audio_preview], check=True)
+
+        if story.get("style") == "pixel_canvas":
+            render_pixel_canvas_video(
+                story=story,
+                timeline=meta["scenes"],
+                wav_path=wav_path,
+                out_mp4=args.output,
+                fps=args.fps,
+                contact_sheet=args.contact_sheet,
+            )
+            size_mb = Path(args.output).stat().st_size / (1024 * 1024)
+            print(f"  MP4 encoded: {args.output} ({size_mb:.2f} MB)", flush=True)
+            if args.gif:
+                export_gif(args.output, args.gif, start_s=0.6, dur_s=6.5)
+                gif_mb = Path(args.gif).stat().st_size / (1024 * 1024)
+                print(f"  GIF saved: {args.gif} ({gif_mb:.2f} MB)", flush=True)
+            print(f"[history-bio] Done in {time.time()-t0:.1f}s", flush=True)
+            return
 
         # Split into contiguous frame chunks for high-throughput multi-core rendering
         chunk_size = max(30, int(math.ceil(n_frames / (args.workers * 3))))

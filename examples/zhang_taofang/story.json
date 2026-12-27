@@ -1,0 +1,135 @@
+{
+  "title": "张桃芳：上甘岭的32天",
+  "hero": "张桃芳",
+  "lifespan": 76,
+  "style": "pixel_canvas",
+  "audio_mode": "narrated",
+  "tts_voice": "zh-CN-YunjianNeural",
+  "tts_rate": "+12%",
+  "tts_pitch": "-1Hz",
+  "scenes": [
+    {
+      "type": "trench_helmets",
+      "card_lines": ["1953 · 上甘岭", "敌兵连大小便，", "都只敢装罐头盒往外扔！"],
+      "card_gold_first": true,
+      "subtitle": "",
+      "narration": "一九五三年上甘岭，敌兵连大小便，都只敢装罐头盒往外扔！",
+      "min_duration": 2.8,
+      "pause_after": 0.25
+    },
+    {
+      "type": "sniper_reveal",
+      "transition": "slash_wipe",
+      "card_lines": ["因为对面趴着个", "没瞄准镜的“死神”——", "32 天，干掉 214 人！"],
+      "card_gold_first": false,
+      "subtitle": "",
+      "narration": "因为对面趴着个没有瞄准镜的死神，三十二天，干掉二百一十四人！",
+      "min_duration": 3.0,
+      "pause_after": 0.25
+    },
+    {
+      "type": "flatbread_mock",
+      "subtitle": "可谁能信，几个月前他{gold:三发零环}，沦为全连笑柄！",
+      "narration": "可谁能信，几个月前他三发零环，沦为全连笑柄！",
+      "min_duration": 2.8,
+      "pause_after": 0.25
+    },
+    {
+      "type": "squad_scold",
+      "subtitle": "“吃了三个大烧饼！”当场被{red:一脚踢进炊事班}！",
+      "narration": "吃了三个大烧饼！当场被班长一脚踢进炊事班！",
+      "min_duration": 2.8,
+      "pause_after": 0.25
+    },
+    {
+      "type": "cabin_talk",
+      "subtitle": "跑去问是不是枪坏了，答复：全新苏联枪，{red:是你不行}！",
+      "narration": "跑去问是不是枪坏了，答复是，全新苏联枪，是你不行！",
+      "min_duration": 2.9,
+      "pause_after": 0.25
+    },
+    {
+      "type": "tear_cloth",
+      "subtitle": "憋着一口血气，他把破床单{gold:撕成了布条}！",
+      "narration": "憋着一口血气，他把破床单撕成了布条！",
+      "min_duration": 2.6,
+      "pause_after": 0.22
+    },
+    {
+      "type": "sew_sandbag",
+      "transition": "slash_wipe",
+      "subtitle": "一针一线，缝成两个{gold:十几公斤的沙袋}！",
+      "narration": "一针一线，缝成两个十几公斤的粗布沙袋！",
+      "min_duration": 2.6,
+      "pause_after": 0.22
+    },
+    {
+      "type": "sandbag_train",
+      "transition": "iris_wipe",
+      "subtitle": "零下三十度风雪里一端一小时，硬把双臂{gold:练成铁架}！",
+      "narration": "零下三十度风雪里一端一小时，硬把双臂练成铁架！",
+      "min_duration": 3.0,
+      "pause_after": 0.25
+    },
+    {
+      "type": "oil_lamp_focus",
+      "subtitle": "夜里死盯晃动的油灯，练到{gold:眉毛结满冰碴}！",
+      "narration": "夜里死盯晃动的油灯，练到眉毛结满冰碴！",
+      "min_duration": 2.8,
+      "pause_after": 0.25
+    },
+    {
+      "type": "bullseye_burst",
+      "subtitle": "连长一考三发全中，营长不信再考——{gold:还是全中}！",
+      "narration": "连长一考，三发全中，营长不信再考，还是全中！",
+      "min_duration": 2.8,
+      "pause_after": 0.25
+    },
+    {
+      "type": "march_signpost",
+      "subtitle": "零环新兵终于拿到入场券，所有人都以为他要起飞——",
+      "narration": "零环新兵终于拿到入场券，所有人都以为他要起飞。",
+      "min_duration": 2.8,
+      "pause_after": 0.25
+    },
+    {
+      "type": "trench_artillery",
+      "transition": "blast_flash",
+      "subtitle": "结果首战{red:十二发全打飞}，反招一顿冷炮差点丢命！",
+      "narration": "结果第一回上阵，十二发子弹全打飞，反招来一顿冷炮差点丢命！",
+      "min_duration": 3.2,
+      "pause_after": 0.28
+    },
+    {
+      "type": "three_enemies_lead",
+      "subtitle": "班长点破提前量！次日瞄准第一个，{gold:倒下的竟是第二个}！",
+      "narration": "班长点破提前量！第二天瞄准第一个敌人，子弹飞到那瞬，倒下的竟是第二个！",
+      "min_duration": 3.5,
+      "pause_after": 0.28
+    },
+    {
+      "type": "thumb_tally",
+      "transition": "mosaic_dissolve",
+      "subtitle": "不用瞄准镜反光，竖起大拇指算死距离——{gold:九发七中}！",
+      "narration": "不用望远镜反光，竖起大拇指就能算死距离，九发七中！",
+      "min_duration": 3.2,
+      "pause_after": 0.28
+    },
+    {
+      "type": "newspaper_shock",
+      "paper_title": "火线报",
+      "paper_num": "71",
+      "subtitle": "不到一个月狂歼 {gold:71 敌}，军长看到战报都不敢信！",
+      "narration": "不到一个月狂歼七十一名敌军，军长看到战报都不敢信！",
+      "min_duration": 3.2,
+      "pause_after": 0.28
+    },
+    {
+      "type": "hero_finale",
+      "subtitle": "一支机瞄步枪，{gold:32 天 214 敌}——传奇狙神张桃芳！",
+      "narration": "一支没有瞄准镜的旧步枪，三十二天二百一十四敌，这就是传奇狙神，张桃芳！",
+      "min_duration": 3.8,
+      "pause_after": 0.65
+    }
+  ]
+}

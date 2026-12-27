@@ -1,0 +1,1092 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: #090c14; }
+  canvas { display: block; width: 1920px; height: 1080px; }
+</style>
+</head>
+<body>
+<canvas id="main" width="1920" height="1080"></canvas>
+<script>
+// ============================================================================
+// 100% Pure-Code 16-bit Retro Pixel-Vector Biography Engine (@一橙 张桃芳 style)
+// ZERO external images. Draws rich Bezier-shaded articulated puppets & scenes
+// onto a 448x252 retro pixel buffer, blits crisp nearest-neighbor onto 1920x1080,
+// and composites crisp 1080p Chinese serif subtitles, cards & creative transitions.
+// ============================================================================
+
+const W = 1920, H = 1080;
+const PW = 448, PH = 252; // Retro pixel buffer (gives authentic chunky 16-bit pixel edge!)
+
+const mainCanvas = document.getElementById('main');
+const mctx = mainCanvas.getContext('2d');
+
+const bufA = document.createElement('canvas'); bufA.width = PW; bufA.height = PH;
+const ctxA = bufA.getContext('2d');
+
+const bufB = document.createElement('canvas'); bufB.width = PW; bufB.height = PH;
+const ctxB = bufB.getContext('2d');
+
+let STORY = null;
+let TIMELINE = null;
+
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function easeOut(t) { t = clamp(t, 0, 1); return 1 - Math.pow(1 - t, 3); }
+function easeInOut(t) { t = clamp(t, 0, 1); return 0.5 - 0.5 * Math.cos(t * Math.PI); }
+
+// Deterministic PRNG for snow/stars/sparks
+function hash(n) {
+  let x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+// ----------------------------------------------------------------------------
+// Shared Backgrounds (Snowy Ridge, Wooden Cabin, Sandbag Trench, Golden Dawn)
+// ----------------------------------------------------------------------------
+function drawSnowNightBG(ctx, t, opts = {}) {
+  const sky = ctx.createLinearGradient(0, 0, 0, PH);
+  if (opts.dawn) {
+    sky.addColorStop(0, '#182442');
+    sky.addColorStop(0.45, '#5a4d62');
+    sky.addColorStop(0.75, '#d68b52');
+    sky.addColorStop(1, '#f0be74');
+  } else {
+    sky.addColorStop(0, '#0d182b');
+    sky.addColorStop(0.45, '#1d3252');
+    sky.addColorStop(0.78, '#365278');
+    sky.addColorStop(1, '#6882a2');
+  }
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, PW, PH);
+
+  // Twinkling stars
+  if (!opts.dawn) {
+    for (let i = 0; i < 48; i++) {
+      const sx = hash(i * 3.1) * PW;
+      const sy = hash(i * 7.7) * (PH * 0.48);
+      const tw = 0.4 + 0.6 * Math.sin(t * 2.5 + i);
+      ctx.fillStyle = `rgba(230,242,255,${tw.toFixed(2)})`;
+      ctx.fillRect(Math.round(sx), Math.round(sy), 1, 1);
+    }
+  }
+
+  // Luminous full moon or rising sun
+  const mx = opts.moonX ?? 348, my = opts.moonY ?? 54, mr = opts.moonR ?? 20;
+  const mg = ctx.createRadialGradient(mx, my, mr * 0.3, mx, my, mr * 3.2);
+  if (opts.dawn) {
+    mg.addColorStop(0, 'rgba(255,244,196,1)');
+    mg.addColorStop(0.35, 'rgba(255,204,116,0.55)');
+    mg.addColorStop(1, 'rgba(255,150,70,0)');
+  } else {
+    mg.addColorStop(0, 'rgba(255,250,224,1)');
+    mg.addColorStop(0.35, 'rgba(232,240,255,0.45)');
+    mg.addColorStop(1, 'rgba(120,160,220,0)');
+  }
+  ctx.fillStyle = mg;
+  ctx.beginPath(); ctx.arc(mx, my, mr * 3.2, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = opts.dawn ? '#fff2be' : '#fbf6dc';
+  ctx.beginPath(); ctx.arc(mx, my, mr, 0, Math.PI * 2); ctx.fill();
+
+  // Parallax layered jagged snow mountains with crisp lit/shadow facets
+  const pan = opts.pan || 0;
+  const drawPeaks = (baseY, amp, seed, shadowCol, snowCol, factor) => {
+    ctx.beginPath();
+    ctx.moveTo(-20, PH);
+    const pts = [];
+    for (let x = -20; x <= PW + 40; x += 24) {
+      const h = (0.35 + 0.65 * Math.abs(Math.sin((x + pan * factor) * 0.017 + seed) * 0.65 + Math.cos((x + pan * factor) * 0.039 + seed * 1.9) * 0.35)) * amp;
+      pts.push([x, baseY - h]);
+      ctx.lineTo(x, baseY - h);
+    }
+    ctx.lineTo(PW + 40, PH);
+    ctx.closePath();
+    ctx.fillStyle = shadowCol;
+    ctx.fill();
+    // Lit snow facets on right slopes
+    ctx.fillStyle = snowCol;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
+      if (y1 > y0) {
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.lineTo(x0 + 8, y0 + (y1 - y0) * 0.65 + 12);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  };
+  drawPeaks(168, 72, 1.4, opts.dawn ? '#443d58' : '#2a3d5a', opts.dawn ? '#c9a08b' : '#b7c7db', 0.2);
+  drawPeaks(186, 52, 4.7, opts.dawn ? '#312b42' : '#1e2f48', opts.dawn ? '#987c76' : '#8ea4be', 0.45);
+
+  // Dark pine forest silhouette band
+  ctx.fillStyle = opts.dawn ? '#1f1d2e' : '#132136';
+  for (let i = -2; i < 36; i++) {
+    const px = ((i * 15 - (pan * 0.7) % 15) + PW + 30) % (PW + 30) - 15;
+    const ph = 20 + hash(i * 9.3) * 28;
+    const pw = 6 + hash(i * 4.1) * 5;
+    for (let k = 0; k < 3; k++) {
+      const ty = 188 - ph + k * (ph * 0.28);
+      const tw = pw * (0.55 + k * 0.32);
+      ctx.beginPath();
+      ctx.moveTo(px, ty);
+      ctx.lineTo(px - tw, ty + ph * 0.45);
+      ctx.lineTo(px + tw, ty + ph * 0.45);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  // Rolling snow hillside ground
+  const gnd = ctx.createLinearGradient(0, 174, 0, PH);
+  gnd.addColorStop(0, opts.dawn ? '#d8c5b8' : '#b8c8dc');
+  gnd.addColorStop(0.5, opts.dawn ? '#9a8986' : '#7b91ae');
+  gnd.addColorStop(1, opts.dawn ? '#584e58' : '#4a5d7a');
+  ctx.fillStyle = gnd;
+  ctx.beginPath();
+  ctx.moveTo(0, 186);
+  ctx.quadraticCurveTo(PW * 0.35, 172, PW * 0.65, 184);
+  ctx.quadraticCurveTo(PW * 0.85, 190, PW, 178);
+  ctx.lineTo(PW, PH); ctx.lineTo(0, PH); ctx.closePath();
+  ctx.fill();
+}
+
+function drawWoodenCabinBG(ctx, t, withWindow = true) {
+  // Warm rustic horizontal timber planks
+  const bg = ctx.createLinearGradient(0, 0, 0, PH);
+  bg.addColorStop(0, '#3a2318');
+  bg.addColorStop(0.55, '#593724');
+  bg.addColorStop(1, '#2d1a11');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, PW, PH);
+
+  for (let y = 0; y < PH; y += 18) {
+    ctx.fillStyle = (y / 18) % 2 === 0 ? 'rgba(0,0,0,0.12)' : 'rgba(255,190,120,0.04)';
+    ctx.fillRect(0, y, PW, 17);
+    ctx.fillStyle = '#1f110a';
+    ctx.fillRect(0, y, PW, 2);
+    // Plank vertical join
+    const jx = (hash(y * 1.7) * 320 + 60) | 0;
+    ctx.fillRect(jx, y, 2, 18);
+  }
+  // Subtle warm lantern radial vignette
+  const rad = ctx.createRadialGradient(PW * 0.5, PH * 0.55, 25, PW * 0.5, PH * 0.55, 250);
+  rad.addColorStop(0, 'rgba(255,196,112,0.18)');
+  rad.addColorStop(1, 'rgba(8,4,2,0.58)');
+  ctx.fillStyle = rad;
+  ctx.fillRect(0, 0, PW, PH);
+
+  if (withWindow) {
+    const wx = 44, wy = 24, ww = 92, wh = 76;
+    // Night snow outside window
+    ctx.fillStyle = '#1a2e4c';
+    ctx.fillRect(wx, wy, ww, wh);
+    ctx.fillStyle = '#fbf5d8';
+    ctx.beginPath(); ctx.arc(wx + 66, wy + 22, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#536c8c';
+    ctx.beginPath(); ctx.moveTo(wx, wy + wh); ctx.lineTo(wx + 24, wy + 44); ctx.lineTo(wx + 52, wy + 56); ctx.lineTo(wx + 78, wy + 38); ctx.lineTo(wx + ww, wy + wh); ctx.closePath(); ctx.fill();
+    // Window crossbars & heavy wooden frame
+    ctx.strokeStyle = '#24140c'; ctx.lineWidth = 4;
+    ctx.strokeRect(wx, wy, ww, wh);
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(wx + ww / 2, wy); ctx.lineTo(wx + ww / 2, wy + wh);
+    ctx.moveTo(wx, wy + wh / 2); ctx.lineTo(wx + ww, wy + wh / 2);
+    ctx.stroke();
+  }
+}
+
+function drawSandbagWall(ctx, topY, t) {
+  // Stacked military sandbags across lower foreground
+  for (let row = 0; row < 3; row++) {
+    const y = topY + row * 18;
+    const off = (row % 2) * 26;
+    for (let x = -30 + off; x < PW + 40; x += 52) {
+      const g = ctx.createLinearGradient(x, y, x, y + 20);
+      g.addColorStop(0, '#968b66');
+      g.addColorStop(0.55, '#6e6648');
+      g.addColorStop(1, '#433e2b');
+      ctx.fillStyle = g;
+      ctx.strokeStyle = '#1c1812';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(x, y, 50, 19, 8);
+      ctx.fill(); ctx.stroke();
+      // Subtle seam crease
+      ctx.strokeStyle = 'rgba(255,244,210,0.22)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x + 8, y + 5); ctx.lineTo(x + 42, y + 5); ctx.stroke();
+    }
+  }
+  // Snow frosting along top sandbag edge
+  ctx.fillStyle = 'rgba(220,234,248,0.65)';
+  for (let x = 0; x < PW; x += 18) {
+    ctx.beginPath();
+    ctx.ellipse(x + 9, topY + 1, 10, 3.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawSnowParticles(ctx, t, count = 48, wind = -38) {
+  for (let i = 0; i < count; i++) {
+    const x = (((hash(i * 5.3) * PW + t * wind + Math.sin(t * 2 + i) * 8) % PW) + PW) % PW;
+    const y = ((hash(i * 9.1) * PH + t * (28 + hash(i * 2.2) * 32)) % PH);
+    const r = hash(i * 4.7) > 0.7 ? 1.8 : 1.0;
+    ctx.fillStyle = `rgba(240,248,255,${(0.45 + hash(i) * 0.45).toFixed(2)})`;
+    ctx.fillRect(Math.round(x), Math.round(y), Math.ceil(r), Math.ceil(r));
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Detailed Pure-Code Props (Mosin-Nagant Rifle, Flatbread, Sandbag, Oil Lamp, Newspaper)
+// ----------------------------------------------------------------------------
+function drawMosinRifle(ctx, x, y, angleRad, scale = 1, flash = false) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angleRad);
+  ctx.scale(scale, scale);
+
+  // Wooden stock & handguard (rich varnished walnut gradient)
+  const wg = ctx.createLinearGradient(0, -6, 0, 8);
+  wg.addColorStop(0, '#c87736');
+  wg.addColorStop(0.5, '#8c471b');
+  wg.addColorStop(1, '#4f240b');
+  ctx.fillStyle = wg;
+  ctx.strokeStyle = '#18100c';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(-66, -2);
+  ctx.lineTo(-34, -4);
+  ctx.lineTo(36, -4);
+  ctx.lineTo(36, 2);
+  ctx.lineTo(-22, 4);
+  ctx.lineTo(-66, 9);
+  ctx.closePath();
+  ctx.fill(); ctx.stroke();
+
+  // Steel barrel & receiver
+  const sg = ctx.createLinearGradient(0, -7, 0, -2);
+  sg.addColorStop(0, '#b5c3d4');
+  sg.addColorStop(0.5, '#4b5563');
+  sg.addColorStop(1, '#1e242c');
+  ctx.fillStyle = sg;
+  ctx.fillRect(-10, -7, 82, 4.5);
+  ctx.strokeRect(-10, -7, 82, 4.5);
+
+  // Bolt handle + iron front sight post (signature Mosin-Nagant!)
+  ctx.fillStyle = '#8b99ab';
+  ctx.fillRect(-6, -10, 5, 4);
+  ctx.fillRect(64, -12, 3, 6);
+  // Barrel bands
+  ctx.fillStyle = '#323a46';
+  ctx.fillRect(10, -7, 4, 10);
+  ctx.fillRect(32, -7, 4, 10);
+
+  if (flash) {
+    ctx.fillStyle = '#fff5a8';
+    ctx.beginPath();
+    ctx.moveTo(72, -5);
+    ctx.lineTo(96, -15); ctx.lineTo(86, -5);
+    ctx.lineTo(106, -5); ctx.lineTo(86, 0);
+    ctx.lineTo(96, 8); ctx.lineTo(72, -2);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawFlatbread(ctx, x, y, r, rot) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  const g = ctx.createRadialGradient(-r * 0.25, -r * 0.25, r * 0.1, 0, 0, r);
+  g.addColorStop(0, '#f8ca5e');
+  g.addColorStop(0.7, '#d98829');
+  g.addColorStop(1, '#8c4412');
+  ctx.fillStyle = g;
+  ctx.strokeStyle = '#3b1c08';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  // Golden sesame seeds
+  ctx.fillStyle = '#fff3c4';
+  for (let i = 0; i < 20; i++) {
+    const a = i * 2.39996;
+    const d = Math.sqrt(i / 20) * (r * 0.76);
+    ctx.fillRect(Math.cos(a) * d - 1, Math.sin(a) * d - 1, 2, 1.5);
+  }
+  ctx.restore();
+}
+
+function drawTargetBoard(ctx, x, y, r) {
+  ctx.fillStyle = '#5c3c24';
+  ctx.fillRect(x - 3, y + r, 6, 48);
+  ctx.fillStyle = '#e8dfd1';
+  ctx.strokeStyle = '#1f1812'; ctx.lineWidth = 2;
+  ctx.fillRect(x - r - 4, y - r - 4, (r + 4) * 2, (r + 4) * 2);
+  ctx.strokeRect(x - r - 4, y - r - 4, (r + 4) * 2, (r + 4) * 2);
+  const rings = [[r, '#22242a'], [r * 0.72, '#ebe4d6'], [r * 0.45, '#22242a'], [r * 0.22, '#cf342a']];
+  for (const [rr, col] of rings) {
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(x, y, rr, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function drawBurlapSandbag(ctx, x, y, s, swayRad) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(swayRad);
+  ctx.scale(s, s);
+  const g = ctx.createLinearGradient(-18, 0, 18, 38);
+  g.addColorStop(0, '#c29258');
+  g.addColorStop(0.55, '#8f6334');
+  g.addColorStop(1, '#54371a');
+  ctx.fillStyle = g;
+  ctx.strokeStyle = '#1c120a'; ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(-8, 0); ctx.lineTo(8, 0);
+  ctx.bezierCurveTo(22, 14, 24, 38, 12, 46);
+  ctx.lineTo(-12, 46);
+  ctx.bezierCurveTo(-24, 38, -22, 14, -8, 0);
+  ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  // Rope tie + ruffled top
+  ctx.fillStyle = '#e6c678';
+  ctx.fillRect(-10, -2, 20, 4);
+  ctx.strokeRect(-10, -2, 20, 4);
+  ctx.restore();
+}
+
+// ----------------------------------------------------------------------------
+// Expressive Articulated 2D Vector-Pixel Characters (@一橙 张桃芳 aesthetic!)
+// Quilted padded coats, sculpted shaded faces, freckles/blush, moving eyes & mouths!
+// ----------------------------------------------------------------------------
+function drawHeroPortraitOrBody(ctx, x, y, scale, t, opts = {}) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale * (opts.flip ? -1 : 1), scale);
+
+  const role = opts.role || 'hero'; // 'hero' | 'leader' | 'armorer' | 'enemy'
+  const bob = Math.sin(t * (opts.walk ? 11 : 2.6)) * (opts.walk ? 3.5 : 1.2);
+  ctx.translate(0, bob);
+
+  const pal = {
+    hero:    { coat: '#687447', dark: '#3f4729', hi: '#8c9962', cap: '#55603a', fur: '#3e462b', scarf: null },
+    leader:  { coat: '#5f738a', dark: '#364556', hi: '#849bb3', cap: '#5a6d82', fur: '#7d8fa4', scarf: '#b89448' },
+    armorer: { coat: '#707b54', dark: '#454d32', hi: '#96a276', cap: '#786d4d', fur: '#9c8c64', scarf: '#5882a6' },
+    enemy:   { coat: '#5c6b7e', dark: '#36414f', hi: '#8294aa', cap: '#384554', fur: '#2a333e', scarf: '#485668' },
+  }[role];
+
+  // Optional slung Mosin rifle behind back
+  if (opts.slungRifle) {
+    drawMosinRifle(ctx, 18, -32, -1.12, 0.85, false);
+  }
+
+  // Optional animated legs (for marching / running scenes!)
+  if (opts.fullBody) {
+    const sw = opts.walk ? Math.sin(t * 11 + (opts.phase || 0)) : 0;
+    const drawLeg = (lx, ang, dark) => {
+      ctx.save();
+      ctx.translate(lx, 32);
+      ctx.rotate(ang);
+      ctx.fillStyle = dark ? pal.dark : pal.coat;
+      ctx.strokeStyle = '#181414'; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.roundRect(-8, 0, 16, 36, 5); ctx.fill(); ctx.stroke();
+      // Quilted knee lines
+      ctx.strokeStyle = 'rgba(20,20,20,0.35)'; ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.moveTo(-7, 12); ctx.lineTo(7, 12); ctx.moveTo(-7, 24); ctx.lineTo(7, 24); ctx.stroke();
+      // Boot
+      ctx.fillStyle = '#25211e'; ctx.strokeStyle = '#121010'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.roundRect(-8, 34, 21, 10, 3); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    };
+    drawLeg(-9, -sw * 0.55, true);
+    drawLeg(9, sw * 0.55, false);
+  }
+
+  // Quilted padded winter torso (authentic horizontal cotton-padded ribs like @一橙!)
+  const tg = ctx.createLinearGradient(-34, -18, 34, 38);
+  tg.addColorStop(0, pal.hi);
+  tg.addColorStop(0.55, pal.coat);
+  tg.addColorStop(1, pal.dark);
+  ctx.fillStyle = tg;
+  ctx.strokeStyle = '#1a1514'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-28, -14);
+  ctx.quadraticCurveTo(0, -22, 28, -14);
+  ctx.lineTo(34, 42);
+  ctx.lineTo(-34, 42);
+  ctx.closePath();
+  ctx.fill(); ctx.stroke();
+
+  // Padded horizontal quilt seams + center button placket + belt
+  ctx.strokeStyle = 'rgba(20,18,16,0.42)'; ctx.lineWidth = 1.2;
+  for (let qy = -4; qy <= 34; qy += 10) {
+    ctx.beginPath(); ctx.moveTo(-29, qy); ctx.lineTo(29, qy); ctx.stroke();
+  }
+  ctx.fillStyle = pal.dark;
+  ctx.fillRect(-3, -14, 6, 54);
+  ctx.fillStyle = '#d4b468';
+  for (let by = -6; by <= 22; by += 12) {
+    ctx.beginPath(); ctx.arc(0, by, 1.6, 0, Math.PI * 2); ctx.fill();
+  }
+  // Leather belt & brass buckle
+  ctx.fillStyle = '#5c381c'; ctx.strokeStyle = '#1a120c'; ctx.lineWidth = 1.4;
+  ctx.fillRect(-33, 24, 66, 7); ctx.strokeRect(-33, 24, 66, 7);
+  ctx.fillStyle = '#e5bd5a'; ctx.fillRect(-5, 24, 10, 7); ctx.strokeRect(-5, 24, 10, 7);
+
+  // Turned-up collar / scarf
+  if (pal.scarf) {
+    ctx.fillStyle = pal.scarf; ctx.strokeStyle = '#1a1412'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.roundRect(-22, -20, 44, 12, 5); ctx.fill(); ctx.stroke();
+  } else {
+    ctx.fillStyle = pal.hi; ctx.strokeStyle = '#1a1412'; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-19, -16); ctx.lineTo(-12, -26); ctx.lineTo(0, -16);
+    ctx.lineTo(12, -26); ctx.lineTo(19, -16); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+  }
+
+  // Animated Left & Right Arms (quilted ribbed sleeves!)
+  const drawArm = (ax, ay, ang, handUp = false, thumbUp = false) => {
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(ang);
+    ctx.fillStyle = pal.coat; ctx.strokeStyle = '#181414'; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.roundRect(-8, 0, 16, 34, 6); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(20,18,16,0.4)'; ctx.lineWidth = 1.1;
+    for (let sy = 8; sy <= 28; sy += 7) {
+      ctx.beginPath(); ctx.moveTo(-7, sy); ctx.lineTo(7, sy); ctx.stroke();
+    }
+    // Hand
+    ctx.fillStyle = '#dfa078'; ctx.strokeStyle = '#1a1210'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(0, 36, 6.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    if (thumbUp) {
+      ctx.beginPath(); ctx.roundRect(-2.5, 38, 5, 11, 2); ctx.fill(); ctx.stroke();
+    }
+    ctx.restore();
+  };
+
+  const lAng = opts.leftArmAng ?? (opts.walk ? Math.sin(t * 11 + (opts.phase || 0)) * 0.48 : 0.25);
+  const rAng = opts.rightArmAng ?? (opts.walk ? -Math.sin(t * 11 + (opts.phase || 0)) * 0.48 : -0.25);
+  drawArm(-27, -10, lAng);
+  drawArm(27, -10, rAng, false, !!opts.thumbUp);
+
+  // Neck + Sculpted Head (warm cel shading + rosy frostbitten cheeks & freckles!)
+  ctx.fillStyle = '#c4835b'; ctx.strokeStyle = '#1c1412'; ctx.lineWidth = 1.6;
+  ctx.fillRect(-7, -28, 14, 12);
+
+  const headTilt = opts.headTilt || Math.sin(t * 2.1) * 0.03;
+  ctx.save();
+  ctx.translate(0, -48);
+  ctx.rotate(headTilt);
+
+  // Ears
+  ctx.fillStyle = '#d4946c';
+  ctx.beginPath(); ctx.ellipse(-20, 2, 4, 6.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(20, 2, 4, 6.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+  // Sculpted jawline face with warm skin gradient
+  const fg = ctx.createRadialGradient(-4, -4, 4, 0, 0, 26);
+  fg.addColorStop(0, '#f3be97');
+  fg.addColorStop(0.7, '#d9986e');
+  fg.addColorStop(1, '#ae6d49');
+  ctx.fillStyle = fg;
+  ctx.strokeStyle = '#1e1410'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-19, -16);
+  ctx.lineTo(19, -16);
+  ctx.lineTo(18, 8);
+  ctx.quadraticCurveTo(14, 21, 0, 24);
+  ctx.quadraticCurveTo(-14, 21, -18, 8);
+  ctx.closePath();
+  ctx.fill(); ctx.stroke();
+
+  // Rosy cold-weather cheeks + pixel freckles (signature @一橙 charm!)
+  ctx.fillStyle = 'rgba(218, 92, 76, 0.36)';
+  ctx.beginPath(); ctx.ellipse(-11, 6, 6, 3.8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(11, 6, 6, 3.8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(130, 58, 36, 0.45)';
+  ctx.fillRect(-13, 5, 1.5, 1.5); ctx.fillRect(-9, 7, 1.5, 1.5);
+  ctx.fillRect(10, 5, 1.5, 1.5); ctx.fillRect(13, 7, 1.5, 1.5);
+
+  // Expressive Eyes (sclera + iris + pupil + natural blink + gaze tracking!)
+  const blink = (Math.sin(t * 1.4 + (opts.phase || 0)) > 0.96) ? 0.15 : 1.0;
+  const lookX = opts.lookX ?? Math.sin(t * 1.1) * 1.2;
+  const drawEye = (ex) => {
+    ctx.fillStyle = '#fbf7f0';
+    ctx.strokeStyle = '#1f1512'; ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.ellipse(ex, -1, 5.2, 3.4 * blink, 0, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+    if (blink > 0.3) {
+      ctx.fillStyle = '#241a16';
+      ctx.beginPath();
+      ctx.arc(ex + lookX, -1, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(ex + lookX - 1.2, -2.5, 1.2, 1.2);
+    }
+  };
+  drawEye(-8.5);
+  drawEye(8.5);
+
+  // Eyebrows (angry / determined / surprised / frosted!)
+  ctx.strokeStyle = opts.frostedBrows ? '#dcecff' : '#2a1d17';
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = 'round';
+  const expr = opts.expr || 'determined';
+  if (expr === 'angry' || expr === 'determined') {
+    ctx.beginPath();
+    ctx.moveTo(-14, -8); ctx.lineTo(-3.5, -5.5);
+    ctx.moveTo(14, -8); ctx.lineTo(3.5, -5.5);
+    ctx.stroke();
+  } else if (expr === 'surprised' || expr === 'sheepish') {
+    ctx.beginPath();
+    ctx.moveTo(-14, -6.5); ctx.lineTo(-4, -9.5);
+    ctx.moveTo(14, -6.5); ctx.lineTo(4, -9.5);
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(-14, -7); ctx.lineTo(-4, -7);
+    ctx.moveTo(14, -7); ctx.lineTo(4, -7);
+    ctx.stroke();
+  }
+
+  // Round glasses for armorer
+  if (role === 'armorer') {
+    ctx.strokeStyle = '#282628'; ctx.lineWidth = 1.6;
+    ctx.fillStyle = 'rgba(210,235,255,0.22)';
+    ctx.beginPath(); ctx.arc(-8.5, -1, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(8.5, -1, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-1.5, -1); ctx.lineTo(1.5, -1); ctx.stroke();
+  }
+
+  // Nose & expressive animated mouth
+  ctx.strokeStyle = '#9a5d3e'; ctx.lineWidth = 1.3;
+  ctx.beginPath(); ctx.moveTo(0, -1); ctx.lineTo(-1.5, 5.5); ctx.lineTo(2, 6); ctx.stroke();
+
+  if (role === 'leader') {
+    // Rugged beard stubble
+    ctx.fillStyle = 'rgba(42,30,22,0.72)';
+    ctx.beginPath();
+    ctx.moveTo(-14, 11); ctx.quadraticCurveTo(0, 26, 14, 11);
+    ctx.lineTo(11, 16); ctx.quadraticCurveTo(0, 22, -11, 16); ctx.closePath(); ctx.fill();
+  }
+
+  const talkOpen = opts.talking ? (0.4 + 0.6 * Math.abs(Math.sin(t * 15))) : 0;
+  ctx.fillStyle = '#6e2820'; ctx.strokeStyle = '#261410'; ctx.lineWidth = 1.3;
+  if (talkOpen > 0.25 || expr === 'surprised') {
+    const mh = expr === 'surprised' ? 4.8 : 2.2 + talkOpen * 4.0;
+    ctx.beginPath(); ctx.ellipse(0, 13.5, 5.5, mh, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  } else {
+    ctx.beginPath(); ctx.moveTo(-6, 13.5); ctx.quadraticCurveTo(0, expr === 'sheepish' ? 12 : 14.5, 6, 13.5); ctx.stroke();
+  }
+
+  // Military Headgear (Padded winter cap / Ushanka fur hat / Steel helmet)
+  if (role === 'enemy') {
+    // Dome steel helmet with camouflage net grid
+    const hg = ctx.createRadialGradient(-6, -24, 3, 0, -18, 28);
+    hg.addColorStop(0, '#6a7c91');
+    hg.addColorStop(0.7, '#344150');
+    hg.addColorStop(1, '#1b232c');
+    ctx.fillStyle = hg; ctx.strokeStyle = '#11151c'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, -12, 23, Math.PI, 0);
+    ctx.lineTo(25, -9); ctx.lineTo(-25, -9); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    // Chin strap
+    ctx.strokeStyle = '#3a3428'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(-19, -8); ctx.quadraticCurveTo(0, 26, 19, -8); ctx.stroke();
+  } else if (role === 'leader' || role === 'armorer') {
+    // Winter ushanka fur cap with earflaps
+    ctx.fillStyle = pal.cap; ctx.strokeStyle = '#191412'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(-22, -32, 44, 21, 9); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = pal.fur;
+    ctx.beginPath(); ctx.roundRect(-16, -28, 32, 13, 4); ctx.fill(); ctx.stroke();
+    // Hanging side earflaps
+    ctx.fillStyle = pal.cap;
+    ctx.beginPath(); ctx.roundRect(-25, -16, 8, 22, 3); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.roundRect(17, -16, 8, 22, 3); ctx.fill(); ctx.stroke();
+  } else {
+    // Chinese PVA / Volunteer Army quilted winter peaked cap!
+    const cg = ctx.createLinearGradient(-22, -32, 22, -10);
+    cg.addColorStop(0, '#727e4e');
+    cg.addColorStop(0.6, '#505b36');
+    cg.addColorStop(1, '#2f3620');
+    ctx.fillStyle = cg; ctx.strokeStyle = '#181412'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-22, -13);
+    ctx.quadraticCurveTo(-26, -34, 0, -35);
+    ctx.quadraticCurveTo(26, -34, 22, -13);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    // Curved brim
+    ctx.fillStyle = '#353d24';
+    ctx.beginPath();
+    ctx.ellipse(0, -12, 24, 5.5, 0, Math.PI, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+  }
+
+  ctx.restore(); // end head
+  ctx.restore(); // end character
+}
+
+// ----------------------------------------------------------------------------
+// 16 Rapid-Fire Pure-Code Animated Scene Renderers (every frame alive!)
+// ----------------------------------------------------------------------------
+function renderSceneToBuffer(ctx, sc, lt, dur, t) {
+  ctx.clearRect(0, 0, PW, PH);
+  const u = clamp(lt / Math.max(0.1, dur), 0, 1);
+  const type = sc.type;
+
+  if (type === 'trench_helmets') {
+    drawSnowNightBG(ctx, t, { moonX: 380, moonY: 46 });
+    // 3 nervous enemy soldiers ducking & lifting helmet + tin can
+    const pop = Math.sin(t * 5.2);
+    drawHeroPortraitOrBody(ctx, 118, 178 + Math.sin(t * 4.5) * 6, 1.05, t, { role: 'enemy', expr: 'surprised', leftArmAng: -2.4, rightArmAng: 2.4 });
+    drawHeroPortraitOrBody(ctx, 245, 165 - pop * 8, 1.25, t, { role: 'enemy', expr: 'determined', leftArmAng: -2.5, rightArmAng: 2.5 });
+    drawHeroPortraitOrBody(ctx, 366, 182 + Math.cos(t * 4.8) * 6, 1.02, t, { role: 'enemy', expr: 'surprised', leftArmAng: -2.2, rightArmAng: 2.3 });
+    // Tin can flying out from trench!
+    const cx = 310 + u * 65, cy = 88 - Math.sin(u * Math.PI) * 34;
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(u * 3.8);
+    ctx.fillStyle = '#c8d0da'; ctx.strokeStyle = '#1c2028'; ctx.lineWidth = 1.6;
+    ctx.fillRect(-12, -16, 24, 32); ctx.strokeRect(-12, -16, 24, 32);
+    ctx.fillStyle = '#d44c3e'; ctx.fillRect(-11, -5, 22, 10);
+    ctx.restore();
+    drawSandbagWall(ctx, 188, t);
+    drawSnowParticles(ctx, t, 42);
+
+  } else if (type === 'sniper_reveal') {
+    drawSnowNightBG(ctx, t, { pan: lt * 12, moonX: 90, moonY: 54 });
+    const rise = easeOut(clamp(lt / 0.65, 0, 1));
+    drawHeroPortraitOrBody(ctx, 294, lerp(255, 176, rise), 1.65, t, { role: 'hero', expr: 'determined', lookX: -2.2 });
+    // Giant foreground Mosin-Nagant rifle gleaming horizontally!
+    drawMosinRifle(ctx, 215, 164 + Math.sin(t * 2.4) * 1.5, -0.02, 2.75, false);
+    // Snow parapet waves in front
+    ctx.fillStyle = '#536884';
+    ctx.fillRect(0, 178, PW, 76);
+    ctx.fillStyle = '#8fa6c2';
+    ctx.fillRect(0, 176, PW, 5);
+    drawSnowParticles(ctx, t, 50);
+
+  } else if (type === 'flatbread_mock') {
+    drawSnowNightBG(ctx, t, { moonX: 162, moonY: 66 });
+    drawTargetBoard(ctx, 88, 128, 30);
+    drawTargetBoard(ctx, 360, 128, 30);
+    drawHeroPortraitOrBody(ctx, 224, 198, 1.38, t, { role: 'hero', expr: 'sheepish', slungRifle: true });
+    // 3 comedic golden sesame flatbreads popping & bouncing!
+    const bounce = easeOut(clamp(lt / 0.45, 0, 1));
+    drawFlatbread(ctx, 152, 118 + Math.sin(t * 6) * 5, 24 * bounce, t * 0.8);
+    drawFlatbread(ctx, 224, 48 + Math.cos(t * 5.5) * 4, 22 * bounce, -t * 0.7);
+    drawFlatbread(ctx, 296, 114 + Math.sin(t * 6 + 2) * 5, 20 * bounce, t * 0.9);
+    drawSnowParticles(ctx, t, 32);
+
+  } else if (type === 'squad_scold') {
+    drawWoodenCabinBG(ctx, t, false);
+    // Background recruits peeking in shock
+    drawHeroPortraitOrBody(ctx, 245, 178, 0.82, t, { role: 'armorer', expr: 'surprised' });
+    // Sheepish hero on right
+    drawHeroPortraitOrBody(ctx, 326, 196, 1.25, t, { role: 'hero', expr: 'sheepish', slungRifle: true, headTilt: -0.14 });
+    // Angry bearded squad leader lecturing on left with animated arm & talking mouth!
+    drawHeroPortraitOrBody(ctx, 128, 194, 1.48, t, {
+      role: 'leader', expr: 'angry', talking: true,
+      leftArmAng: 0.45, rightArmAng: -1.1 + Math.sin(t * 14) * 0.45,
+    });
+
+  } else if (type === 'cabin_talk') {
+    drawWoodenCabinBG(ctx, t, true);
+    drawHeroPortraitOrBody(ctx, 124, 192, 1.32, t, { role: 'hero', expr: 'surprised', talking: lt < dur * 0.45 });
+    drawHeroPortraitOrBody(ctx, 328, 192, 1.32, t, {
+      role: 'armorer', expr: 'determined', talking: lt >= dur * 0.45,
+      leftArmAng: -1.35 + Math.sin(t * 10) * 0.25,
+    });
+    // Detailed Mosin rifle resting on foreground table
+    drawMosinRifle(ctx, 224, 176, 0.0, 2.2, false);
+
+  } else if (type === 'tear_cloth') {
+    drawWoodenCabinBG(ctx, t, true);
+    drawHeroPortraitOrBody(ctx, 224, 186, 1.35, t, { role: 'hero', expr: 'angry', leftArmAng: -0.7, rightArmAng: 0.7 });
+    // Animated white bedsheet tearing down the middle!
+    const rip = easeInOut(clamp((lt - 0.3) / (dur - 0.6), 0, 1));
+    const sep = rip * 26;
+    ctx.fillStyle = '#ecebe6'; ctx.strokeStyle = '#1e1c1a'; ctx.lineWidth = 1.6;
+    ctx.fillRect(184 - sep, 134, 38, 72); ctx.strokeRect(184 - sep, 134, 38, 72);
+    ctx.fillRect(226 + sep, 134, 38, 72); ctx.strokeRect(226 + sep, 134, 38, 72);
+    // Hands gripping cloth edges
+    ctx.fillStyle = '#dfa078';
+    ctx.beginPath(); ctx.arc(194 - sep, 136, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(254 + sep, 136, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    drawMosinRifle(ctx, 210, 206, 0.02, 1.85, false);
+
+  } else if (type === 'sew_sandbag') {
+    drawWoodenCabinBG(ctx, t, false);
+    drawBurlapSandbag(ctx, 232, 96, 2.4, 0.04);
+    // Animated close-up hands pulling needle & white thread!
+    const pull = Math.sin(t * 8.5);
+    ctx.strokeStyle = '#f5f2e6'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(212, 138); ctx.quadraticCurveTo(234, 118 + pull * 16, 256 + pull * 14, 134 - pull * 10); ctx.stroke();
+    // Left & right sleeves + gripping hands
+    ctx.fillStyle = '#687447'; ctx.strokeStyle = '#181414'; ctx.lineWidth = 2;
+    ctx.fillRect(114, 152, 68, 28); ctx.strokeRect(114, 152, 68, 28);
+    ctx.fillRect(268 + pull * 8, 152, 68, 28); ctx.strokeRect(268 + pull * 8, 152, 68, 28);
+    ctx.fillStyle = '#e0a27a';
+    ctx.beginPath(); ctx.ellipse(196, 150, 22, 18, -0.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(252 + pull * 10, 146 - pull * 6, 20, 17, 0.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+  } else if (type === 'sandbag_train') {
+    drawSnowNightBG(ctx, t, { moonX: 356, moonY: 56 });
+    const tremor = Math.sin(t * 24) * 1.4;
+    drawHeroPortraitOrBody(ctx, 224 + tremor, 198, 1.38, t, {
+      role: 'hero', expr: 'determined', slungRifle: true,
+      leftArmAng: 0.95, rightArmAng: -0.95,
+    });
+    // Two heavy burlap sandbags swaying from outstretched forearms!
+    const sway = Math.sin(t * 4.5) * 0.14;
+    drawBurlapSandbag(ctx, 138 + tremor, 152, 1.42, sway);
+    drawBurlapSandbag(ctx, 310 + tremor, 152, 1.42, -sway);
+    drawSnowParticles(ctx, t, 68, -75);
+
+  } else if (type === 'oil_lamp_focus') {
+    drawWoodenCabinBG(ctx, t, false);
+    // Extreme dramatic close-up of hero's frosted eyes locked on dancing flame!
+    const flick = Math.sin(t * 17) * 2.2;
+    drawHeroPortraitOrBody(ctx, 156, 265, 2.75, t, {
+      role: 'hero', expr: 'determined', frostedBrows: true, lookX: 2.6 + Math.sin(t * 5) * 0.4,
+    });
+    // Glowing brass oil lamp on right with animated flame
+    const lx = 344, ly = 148;
+    const lg = ctx.createRadialGradient(lx, ly - 16, 4, lx, ly - 16, 68 + flick * 3);
+    lg.addColorStop(0, 'rgba(255,232,126,0.92)');
+    lg.addColorStop(0.4, 'rgba(255,152,42,0.35)');
+    lg.addColorStop(1, 'rgba(255,110,20,0)');
+    ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(lx, ly - 16, 72, 0, Math.PI * 2); ctx.fill();
+    // Lamp saucer
+    ctx.fillStyle = '#b4823c'; ctx.strokeStyle = '#1e140c'; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.ellipse(lx, ly + 8, 28, 9, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    // Flame teardrop
+    ctx.fillStyle = '#ffaa28';
+    ctx.beginPath(); ctx.moveTo(lx, ly - 34 + flick); ctx.quadraticCurveTo(lx + 11, ly - 10, lx, ly); ctx.quadraticCurveTo(lx - 11, ly - 10, lx, ly - 34 + flick); ctx.fill();
+    ctx.fillStyle = '#fff9cc';
+    ctx.beginPath(); ctx.moveTo(lx, ly - 22 + flick * 0.6); ctx.quadraticCurveTo(lx + 5, ly - 8, lx, ly - 2); ctx.quadraticCurveTo(lx - 5, ly - 8, lx, ly - 22 + flick * 0.6); ctx.fill();
+
+  } else if (type === 'bullseye_burst') {
+    drawSnowNightBG(ctx, t, { moonX: 224, moonY: 50 });
+    drawHeroPortraitOrBody(ctx, 84, 198, 1.32, t, { role: 'leader', expr: 'surprised' });
+    drawHeroPortraitOrBody(ctx, 368, 198, 1.32, t, { role: 'armorer', expr: 'surprised' });
+    // Center rifle firing + exploding spinning target rings!
+    const fire = (Math.floor(t * 4) % 3 === 0);
+    drawMosinRifle(ctx, 212, 168, 0.0, 2.3, fire);
+    // Spinning shattered target ring shards
+    const rot = t * 2.8;
+    const drawBurstRing = (rx, ry, rad) => {
+      ctx.save(); ctx.translate(rx, ry); ctx.rotate(rot);
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2;
+        ctx.fillStyle = i % 2 === 0 ? '#e88b32' : '#f8d268';
+        ctx.strokeStyle = '#24140a'; ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        ctx.lineTo(Math.cos(a + 0.16) * (rad + 7), Math.sin(a + 0.16) * (rad + 7));
+        ctx.lineTo(Math.cos(a - 0.16) * (rad + 7), Math.sin(a - 0.16) * (rad + 7));
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+      ctx.restore();
+    };
+    drawBurstRing(226, 128, 30 + u * 8);
+    drawBurstRing(298, 86, 15 + u * 6);
+    drawSnowParticles(ctx, t, 36);
+
+  } else if (type === 'march_signpost') {
+    drawSnowNightBG(ctx, t, { dawn: true, pan: lt * 55, moonX: 240, moonY: 160, moonR: 32 });
+    // Wooden signpost "7" scrolling cleanly
+    const sx = 318 - u * 45;
+    ctx.fillStyle = '#5c3820'; ctx.strokeStyle = '#1c100a'; ctx.lineWidth = 2;
+    ctx.fillRect(sx - 5, 118, 10, 96); ctx.strokeRect(sx - 5, 118, 10, 96);
+    ctx.beginPath();
+    ctx.moveTo(sx - 44, 92); ctx.lineTo(sx + 28, 92); ctx.lineTo(sx + 52, 114);
+    ctx.lineTo(sx + 28, 136); ctx.lineTo(sx - 44, 136); ctx.closePath();
+    ctx.fillStyle = '#754629'; ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#f8f0dc'; ctx.font = 'bold 28px serif'; ctx.textAlign = 'center';
+    ctx.fillText('7', sx, 124);
+    // Energetic full-body marching hero!
+    drawHeroPortraitOrBody(ctx, 138 + u * 55, 162, 1.05, t, {
+      role: 'hero', expr: 'determined', fullBody: true, walk: true, slungRifle: true,
+    });
+    drawSnowParticles(ctx, t, 40, -60);
+
+  } else if (type === 'trench_artillery') {
+    drawSnowNightBG(ctx, t, { moonX: 350, moonY: 50 });
+    // Dramatic billowing pixel artillery smoke behind trench!
+    const blast = clamp(lt / 0.8, 0, 1);
+    for (let i = 0; i < 16; i++) {
+      const bx = 110 + hash(i * 4.2) * 230;
+      const by = 160 - hash(i * 7.1) * 95 * blast - lt * 10;
+      const br = (14 + hash(i * 2.9) * 24) * (0.6 + 0.4 * Math.sin(t * 4 + i));
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(62,68,82,0.75)' : 'rgba(130,136,148,0.62)';
+      ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill();
+    }
+    // Hero ducking & grimacing in sandbag trench with camera tremor!
+    const shake = lt < 1.1 ? Math.sin(t * 48) * 5 * (1 - lt / 1.1) : 0;
+    ctx.save(); ctx.translate(shake, Math.abs(shake) * 0.5);
+    drawHeroPortraitOrBody(ctx, 224, 184 + (lt < 0.7 ? 14 : 0), 1.38, t, {
+      role: 'hero', expr: 'surprised', slungRifle: true,
+      leftArmAng: -2.1, rightArmAng: 2.1,
+    });
+    drawSandbagWall(ctx, 184, t);
+    ctx.restore();
+    drawSnowParticles(ctx, t, 46);
+
+  } else if (type === 'three_enemies_lead') {
+    drawSnowNightBG(ctx, t, { pan: lt * 26, moonX: 162, moonY: 96 });
+    const hitTime = dur * 0.52;
+    const hit = lt >= hitTime;
+    const fallU = hit ? easeOut(clamp((lt - hitTime) / 0.45, 0, 1)) : 0;
+
+    // 3 enemy soldiers jogging in unison left-to-right!
+    const baseX = 128 + u * 78;
+    // Soldier 1 (front-right — keeps running in panic!)
+    drawHeroPortraitOrBody(ctx, baseX + 116, 174, 0.92, t, { role: 'enemy', fullBody: true, walk: true, phase: 0.2, expr: hit ? 'surprised' : 'determined' });
+    // Soldier 2 (middle — HIT by the lead-time shot & dramatically tips backward!)
+    ctx.save();
+    ctx.translate(baseX + 46, 184);
+    ctx.rotate(-fallU * 1.48);
+    ctx.translate(0, fallU * 22);
+    drawHeroPortraitOrBody(ctx, 0, 0, 0.94, t, { role: 'enemy', fullBody: true, walk: !hit, phase: 1.5, expr: hit ? 'surprised' : 'determined' });
+    ctx.restore();
+    // Soldier 3 (rear-left)
+    drawHeroPortraitOrBody(ctx, baseX - 24, 176, 0.92, t, { role: 'enemy', fullBody: true, walk: true, phase: 2.8, expr: hit ? 'surprised' : 'determined' });
+
+    // Glowing yellow sniper bullet tracer streaking right across at hitTime!
+    if (lt >= hitTime - 0.14 && lt <= hitTime + 0.16) {
+      const bu = clamp((lt - (hitTime - 0.14)) / 0.22, 0, 1);
+      const bx = lerp(20, baseX + 46, bu);
+      ctx.strokeStyle = '#ffea7a'; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.moveTo(bx - 52, 148); ctx.lineTo(bx, 148); ctx.stroke();
+      if (bu > 0.85) {
+        ctx.fillStyle = '#fff5b8';
+        ctx.beginPath(); ctx.arc(baseX + 46, 148, 12, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    drawSnowParticles(ctx, t, 46);
+
+  } else if (type === 'thumb_tally') {
+    drawSnowNightBG(ctx, t, { moonX: 74, moonY: 54 });
+    // Hero raising thumb to measure sniper distance without scope glare!
+    drawHeroPortraitOrBody(ctx, 182, 198, 1.48, t, {
+      role: 'hero', expr: 'determined', slungRifle: true,
+      leftArmAng: 0.35, rightArmAng: -2.45, thumbUp: true,
+    });
+    // Animated glowing golden bullet tally dots (9 shots, 7 hits!)
+    const lit = Math.min(7, Math.floor(u * 9.5));
+    for (let i = 0; i < 9; i++) {
+      const col = i % 5, row = Math.floor(i / 5);
+      const dx = 286 + col * 24, dy = 114 + row * 24;
+      const isHit = i < lit;
+      ctx.fillStyle = isHit ? '#f8c848' : 'rgba(130,146,170,0.38)';
+      ctx.strokeStyle = '#1b1e28'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(dx, dy, isHit ? 7.5 : 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+    // Crisp retro score text
+    ctx.fillStyle = '#ffe072'; ctx.font = 'bold 34px serif'; ctx.textAlign = 'left';
+    ctx.fillText(`9 / ${lit}`, 286, 88);
+    drawSnowParticles(ctx, t, 36);
+
+  } else if (type === 'newspaper_shock') {
+    drawWoodenCabinBG(ctx, t, true);
+    // Shocked commander holding newspaper on right
+    drawHeroPortraitOrBody(ctx, 324, 194, 1.42, t, {
+      role: 'leader', expr: 'surprised', talking: true, leftArmAng: -1.1,
+    });
+    // Spinning & slamming "火线报 71" frontline newspaper!
+    const slam = easeOut(clamp(lt / 0.42, 0, 1));
+    ctx.save();
+    ctx.translate(lerp(-60, 174, slam), 124);
+    ctx.rotate(lerp(-0.55, -0.06, slam));
+    const ns = lerp(0.5, 1.0, slam);
+    ctx.scale(ns, ns);
+    ctx.fillStyle = '#e7d5b1'; ctx.strokeStyle = '#241a10'; ctx.lineWidth = 2;
+    ctx.fillRect(-72, -62, 144, 124); ctx.strokeRect(-72, -62, 144, 124);
+    ctx.fillStyle = '#c83428';
+    ctx.fillRect(-62, -26, 124, 3);
+    ctx.font = 'bold 26px serif'; ctx.textAlign = 'center';
+    ctx.fillText(sc.paper_title || '火线报', 0, -34);
+    ctx.font = 'bold 42px serif';
+    ctx.fillText(sc.paper_num || '71', 0, 26);
+    ctx.fillStyle = '#5c4d3a';
+    for (let ly = 38; ly <= 52; ly += 6) ctx.fillRect(-54, ly, 108, 2);
+    ctx.restore();
+
+  } else { // hero_finale
+    drawSnowNightBG(ctx, t, { dawn: true, pan: lt * 8, moonX: 224, moonY: 136, moonR: 38 });
+    drawHeroPortraitOrBody(ctx, 224, 198, 1.52, t, {
+      role: 'hero', expr: 'determined', slungRifle: true,
+      leftArmAng: 0.25, rightArmAng: -2.42,
+    });
+    drawSnowParticles(ctx, t, 44, -22);
+  }
+}
+
+// ----------------------------------------------------------------------------
+// 4 Signature Transitions (@一橙: slash_wipe, iris_wipe, blast_flash, mosaic_dissolve)
+// ----------------------------------------------------------------------------
+function compositeWithTransition(prevBuf, curBuf, trans, trU) {
+  mctx.imageSmoothingEnabled = false;
+  if (!trans || trU >= 1.0) {
+    mctx.drawImage(curBuf, 0, 0, W, H);
+    return;
+  }
+  const eu = easeInOut(trU);
+  if (trans === 'slash_wipe') {
+    mctx.drawImage(prevBuf, 0, 0, W, H);
+    mctx.save();
+    const cutX = lerp(-240, W + 240, eu);
+    mctx.beginPath();
+    mctx.moveTo(0, 0); mctx.lineTo(cutX + 180, 0);
+    mctx.lineTo(cutX - 180, H); mctx.lineTo(0, H);
+    mctx.closePath(); mctx.clip();
+    mctx.drawImage(curBuf, 0, 0, W, H);
+    mctx.restore();
+    // Jagged dark ink slash bar
+    mctx.strokeStyle = '#0c1018'; mctx.lineWidth = 28;
+    mctx.beginPath(); mctx.moveTo(cutX + 180, 0); mctx.lineTo(cutX - 180, H); mctx.stroke();
+  } else if (trans === 'iris_wipe') {
+    mctx.drawImage(prevBuf, 0, 0, W, H);
+    mctx.save();
+    mctx.beginPath();
+    mctx.arc(W / 2, H / 2, eu * 1160, 0, Math.PI * 2);
+    mctx.clip();
+    mctx.drawImage(curBuf, 0, 0, W, H);
+    mctx.restore();
+  } else if (trans === 'blast_flash') {
+    mctx.drawImage(trU < 0.45 ? prevBuf : curBuf, 0, 0, W, H);
+    const fa = Math.sin(trU * Math.PI);
+    mctx.fillStyle = `rgba(255,248,224,${(fa * 0.92).toFixed(2)})`;
+    mctx.fillRect(0, 0, W, H);
+  } else if (trans === 'mosaic_dissolve') {
+    mctx.drawImage(prevBuf, 0, 0, W, H);
+    const bs = 48;
+    for (let y = 0; y < H; y += bs) {
+      for (let x = 0; x < W; x += bs) {
+        if (hash(x * 0.13 + y * 0.71) < eu) {
+          mctx.drawImage(curBuf, (x / W) * PW, (y / H) * PH, (bs / W) * PW, (bs / H) * PH, x, y, bs, bs);
+        }
+      }
+    }
+  } else {
+    mctx.drawImage(curBuf, 0, 0, W, H);
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Crisp Native 1920x1080 Top-Left Title Card & Bottom Rich Chinese Subtitles
+// ----------------------------------------------------------------------------
+function draw1080pOverlays(sc, lt, dur) {
+  // 1. Optional bold top-left translucent info card (exact @一橙 00:00–00:02 look!)
+  if (sc.card_lines && sc.card_lines.length) {
+    const fade = easeOut(clamp(lt / 0.25, 0, 1));
+    mctx.save();
+    mctx.globalAlpha = fade;
+    const padX = 36, padY = 26, lh = 66;
+    const cardW = 780, cardH = padY * 2 + sc.card_lines.length * lh;
+    mctx.fillStyle = 'rgba(14, 18, 28, 0.80)';
+    mctx.fillRect(72, 68, cardW, cardH);
+    mctx.fillStyle = '#e8a838';
+    mctx.fillRect(72, 68, 8, cardH);
+    mctx.font = 'bold 48px "Noto Serif SC", "Microsoft YaHei", SimSun, serif';
+    mctx.textAlign = 'left';
+    mctx.textBaseline = 'top';
+    sc.card_lines.forEach((ln, idx) => {
+      mctx.fillStyle = idx === 0 && sc.card_gold_first ? '#f6c254' : '#f4f2ea';
+      mctx.fillText(ln, 72 + padX, 68 + padY + idx * lh);
+    });
+    mctx.restore();
+  }
+
+  // 2. Bottom centered crisp Chinese subtitle with {gold:...} / {red:...} inline accents
+  const sub = sc.subtitle || '';
+  if (sub) {
+    const g = mctx.createLinearGradient(0, H - 190, 0, H);
+    g.addColorStop(0, 'rgba(8,10,16,0)');
+    g.addColorStop(1, 'rgba(8,10,16,0.78)');
+    mctx.fillStyle = g;
+    mctx.fillRect(0, H - 190, W, 190);
+
+    const tokens = [];
+    const re = /\{(gold|red):([^}]+)\}/g;
+    let last = 0, m;
+    while ((m = re.exec(sub)) !== null) {
+      if (m.index > last) tokens.push([sub.slice(last, m.index), '#f6f4ec']);
+      tokens.push([m[2], m[1] === 'gold' ? '#ffd454' : '#ff6454']);
+      last = re.lastIndex;
+    }
+    if (last < sub.length) tokens.push([sub.slice(last), '#f6f4ec']);
+
+    mctx.font = 'bold 54px "Noto Serif SC", "Microsoft YaHei", SimSun, serif';
+    mctx.textAlign = 'left';
+    mctx.textBaseline = 'alphabetic';
+    const totalW = tokens.reduce((acc, [txt]) => acc + mctx.measureText(txt).width, 0);
+    let cx = (W - totalW) * 0.5;
+    const cy = H - 56;
+    const fade = easeOut(clamp(lt / 0.18, 0, 1));
+    mctx.save();
+    mctx.globalAlpha = fade;
+    for (const [txt, col] of tokens) {
+      mctx.lineWidth = 10;
+      mctx.strokeStyle = 'rgba(10,12,18,0.92)';
+      mctx.lineJoin = 'round';
+      mctx.strokeText(txt, cx, cy);
+      mctx.fillStyle = col;
+      mctx.fillText(txt, cx, cy);
+      cx += mctx.measureText(txt).width;
+    }
+    mctx.restore();
+  }
+}
+
+window.initStory = function(storyObj, timelineArr) {
+  STORY = storyObj;
+  TIMELINE = timelineArr;
+  return true;
+};
+
+window.renderFrame = function(frameIdx, fps) {
+  const t = frameIdx / fps;
+  let scIdx = TIMELINE.length - 1;
+  for (let i = 0; i < TIMELINE.length; i++) {
+    if (t < TIMELINE[i].end_s) { scIdx = i; break; }
+  }
+  const tm = TIMELINE[scIdx];
+  const sc = STORY.scenes[scIdx];
+  const lt = Math.max(0, t - tm.start_s);
+  const dur = Math.max(0.1, tm.duration_s);
+
+  renderSceneToBuffer(ctxB, sc, lt, dur, t);
+
+  const trans = sc.transition || '';
+  const transDur = 0.42;
+  if (trans && scIdx > 0 && lt < transDur) {
+    const ptm = TIMELINE[scIdx - 1];
+    const psc = STORY.scenes[scIdx - 1];
+    renderSceneToBuffer(ctxA, psc, Math.max(0, ptm.duration_s - 0.02), ptm.duration_s, t);
+    compositeWithTransition(bufA, bufB, trans, lt / transDur);
+  } else {
+    mctx.imageSmoothingEnabled = false;
+    mctx.drawImage(bufB, 0, 0, W, H);
+  }
+
+  draw1080pOverlays(sc, lt, dur);
+
+  // Clean fade out at very end
+  if (scIdx === TIMELINE.length - 1 && (dur - lt) < 0.7) {
+    const a = clamp((0.7 - (dur - lt)) / 0.7, 0, 1);
+    mctx.fillStyle = `rgba(0,0,0,${a.toFixed(3)})`;
+    mctx.fillRect(0, 0, W, H);
+  }
+  return true;
+};
+</script>
+</body>
+</html>
